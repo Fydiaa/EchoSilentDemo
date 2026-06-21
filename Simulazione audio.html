@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EchoSilent - Oscilloscopio Telemetrico DSP (Optimized)</title>
+    <style>
+        :root {
+            --bg-color: #0d1117;
+            --panel-bg: #161b22;
+            --grid-color: #30363d;
+            --text-main: #c9d1d9;
+            --text-muted: #8b949e;
+            --accent-green: #2ea043;
+            --accent-gold: #d2a8ff;
+            --accent-blue: #58a6ff;
+            --font-mono: 'Consolas', 'Courier New', monospace;
+        }
+
+        body {
+            margin: 0;
+            padding: 15px;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            height: 100vh;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+
+        .header {
+            width: 100%;
+            max-width: 1400px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            margin-bottom: 20px;
+            border-bottom: 1px solid var(--grid-color);
+            padding-bottom: 15px;
+        }
+
+        .header-title { margin: 0; font-size: 1.6rem; font-weight: 600; color: var(--text-main); letter-spacing: 1px; }
+        .header-sub { font-family: var(--font-mono); font-size: 0.9rem; color: var(--text-muted); }
+
+        .dashboard {
+            display: flex;
+            gap: 25px;
+            width: 100%;
+            max-width: 1400px;
+            flex-grow: 1;
+            height: 0;
+        }
+
+        .sidebar {
+            width: 320px;
+            background-color: var(--panel-bg);
+            border: 1px solid var(--grid-color);
+            border-radius: 8px;
+            padding: 25px;
+            display: flex;
+            flex-direction: column;
+            gap: 30px;
+            box-sizing: border-box;
+        }
+
+        .control-block { display: flex; flex-direction: column; gap: 10px; }
+        .control-header {
+            display: flex;
+            justify-content: space-between;
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+        }
+        .val-display { color: var(--accent-green); font-weight: bold; }
+
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 18px;
+            width: 18px;
+            border-radius: 50%;
+            background: var(--accent-green);
+            cursor: pointer;
+            margin-top: -6px;
+            box-shadow: 0 0 5px rgba(46, 160, 67, 0.5);
+            transition: transform 0.1s;
+        }
+        input[type=range]::-webkit-slider-thumb:active {
+            transform: scale(1.2);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 6px;
+            cursor: pointer;
+            background: var(--grid-color);
+            border-radius: 3px;
+        }
+        input[type=range]:focus::-webkit-slider-runnable-track { background: #3c444d; }
+        input[type=range]:focus { outline: none; }
+
+        .btn-sys {
+            background-color: transparent;
+            color: var(--text-main);
+            border: 1px solid var(--grid-color);
+            padding: 14px;
+            font-family: var(--font-mono);
+            font-size: 1rem;
+            cursor: pointer;
+            transition: all 0.2s;
+            text-transform: uppercase;
+            border-radius: 6px;
+        }
+        .btn-sys:hover { border-color: var(--accent-green); color: var(--accent-green); background-color: rgba(46, 160, 67, 0.05); }
+        .btn-sys.active { background-color: rgba(46, 160, 67, 0.15); border-color: var(--accent-green); color: var(--accent-green); }
+
+        .scope-container {
+            flex-grow: 1;
+            background-color: #000;
+            border: 1px solid var(--grid-color);
+            border-radius: 8px;
+            position: relative;
+            overflow: hidden;
+        }
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <div>
+            <h1 class="header-title">Echosilent - Analisi Telemetrica DSP</h1>
+            <div class="header-sub">SIMULAZIONE PROGETTO // PERSISTENZA RUMORE E DE-MASCHERAMENTO</div>
+        </div>
+        <div class="header-sub" id="statusIndicator">STATUS: ONLINE</div>
+    </div>
+
+    <div class="dashboard">
+        <div class="sidebar">
+            <button id="btnAudio" class="btn-sys">[ OFF ] INIZIALIZZA AUDIO DSP</button>
+            
+            <div class="control-block">
+                <div class="control-header">
+                    <span>Frequenza Segnale (Hz)</span>
+                    <span class="val-display" id="valFreq">1.0</span>
+                </div>
+                <input type="range" id="slFreq" min="0.5" max="3" step="0.1" value="1.0">
+            </div>
+
+            <div class="control-block">
+                <div class="control-header">
+                    <span>Ampiezza Modulante</span>
+                    <span class="val-display" id="valAmp">0.80</span>
+                </div>
+                <input type="range" id="slAmp" min="0.1" max="1" step="0.01" value="0.80">
+            </div>
+
+            <div class="control-block" style="margin-top: 25px; padding-top: 25px; border-top: 1px dashed var(--grid-color);">
+                <div class="control-header" style="color: var(--accent-gold);">
+                    <span>Distanza / Filtro Aria</span>
+                    <span class="val-display" id="valAir" style="color: var(--accent-gold);">100%</span>
+                </div>
+                <div style="font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-muted); margin-bottom: 10px;">
+                    0% = Suono annegato nel rumore (Uscita Array)<br>
+                    100% = Rumore assorbito dall'aria (Orecchio)
+                </div>
+                <input type="range" id="slAir" min="0" max="1" step="0.01" value="1">
+            </div>
+        </div>
+
+        <div class="scope-container">
+            <canvas id="scope"></canvas>
+        </div>
+    </div>
+
+    <script>
+        // DOM Elements
+        const canvas = document.getElementById('scope');
+        const ctx = canvas.getContext('2d');
+        const slFreq = document.getElementById('slFreq');
+        const slAmp = document.getElementById('slAmp');
+        const slAir = document.getElementById('slAir');
+        const valFreq = document.getElementById('valFreq');
+        const valAmp = document.getElementById('valAmp');
+        const valAir = document.getElementById('valAir');
+        const btnAudio = document.getElementById('btnAudio');
+        
+        // Configuration
+        const PORTANTE_FREQ = 432.17; // Asincrono per evitare aliasing spaziale discreto
+        
+        // State
+        let time = 0;
+        
+        // Audio Context
+        let actx, oscMod, noiseSrc, noiseGain, sineGain, masterGain;
+        let isAudioRunning = false;
+
+        function initCanvas() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            canvas.width = rect.width * window.devicePixelRatio;
+            canvas.height = rect.height * window.devicePixelRatio;
+            ctx.scale(window.devicePixelRatio, window.devicePixelRatio);
+        }
+        window.addEventListener('resize', initCanvas);
+        initCanvas();
+
+        function drawGrid(w, h, sezioni) {
+            ctx.strokeStyle = 'rgba(48, 54, 61, 0.3)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            for(let x=0; x<w; x+=w/20) { ctx.moveTo(x,0); ctx.lineTo(x,h); }
+            for(let y=0; y<h; y+=h/20) { ctx.moveTo(0,y); ctx.lineTo(w,y); }
+            ctx.stroke();
+            
+            ctx.strokeStyle = '#30363d';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            const hSez = h / sezioni;
+            for(let i=1; i<sezioni; i++) {
+                ctx.moveTo(0, i*hSez); ctx.lineTo(w, i*hSez);
+            }
+            ctx.stroke();
+        }
+
+        function drawText(txt, x, y, color) {
+            ctx.fillStyle = color;
+            ctx.font = "14px 'Consolas', monospace";
+            ctx.fillText(txt, x, y);
+        }
+
+        function render() {
+            const w = canvas.width / window.devicePixelRatio;
+            const h = canvas.height / window.devicePixelRatio;
+            const hSez = h / 3;
+            
+            ctx.clearRect(0, 0, w, h);
+            drawGrid(w, h, 3);
+
+            const fAudio = parseFloat(slFreq.value);
+            const aAudio = parseFloat(slAmp.value);
+            const coeffAria = parseFloat(slAir.value);
+
+            valFreq.innerText = fAudio.toFixed(1);
+            valAmp.innerText = aAudio.toFixed(2);
+            valAir.innerText = Math.round(coeffAria * 100) + "%";
+
+            time += 0.02;
+
+            const yAmplitude = hSez * 0.35;
+            const STEP = 2; // Decimazione ottimizzata per fluidità CPU ed estetica curve
+
+            // --- CH1: SEGNALE PURO ---
+            drawText("CH1: SEGNALE SORGENTE DA TRASMETTERE (AUDIO PURO)", 15, 25, '#58a6ff');
+            ctx.beginPath();
+            ctx.strokeStyle = '#58a6ff';
+            ctx.lineWidth = 2;
+            const yCenter1 = hSez / 2;
+            for (let x = 0; x < w; x += STEP) {
+                let t = (x * 0.015) - time;
+                let y = yCenter1 - (Math.sin(t * fAudio) * aAudio * yAmplitude);
+                if(x===0) ctx.moveTo(x,y); else ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+
+            // --- CH2: SEGNALE NASCOSTO NEL RUMORE ---
+            drawText("CH2: USCITA ARRAY (AUDIO NASCOSTO NELLA MAGLIA ULTRASONICA PERPETUA)", 15, hSez + 25, '#2ea043');
+            const yCenter2 = hSez + (hSez / 2);
+            ctx.beginPath();
+            ctx.strokeStyle = 'rgba(46, 160, 67, 0.8)';
+            ctx.lineWidth = 1;
+            for (let x = 0; x < w; x += STEP) {
+                let t = (x * 0.015) - time;
+                let audioMod = (Math.sin(t * fAudio) * aAudio + 1) / 2; 
+                let portante = (((t * PORTANTE_FREQ) % 1) + 1) % 1;
+                let yStato = portante < audioMod ? 1 : -1;
+                let y = yCenter2 - (yStato * yAmplitude); 
+                if(x===0) ctx.moveTo(x,y); else ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+
+            // --- CH3: L'ARIA FILTRA IL RUMORE ---
+            drawText("CH3: L'ARIA FILTRA IL RUMORE E DE-MACHERA L'ONDA", 15, (hSez*2) + 25, '#d2a8ff');
+            const yCenter3 = (hSez * 2) + (hSez / 2);
+            
+            ctx.beginPath();
+            ctx.strokeStyle = '#d2a8ff';
+            ctx.lineWidth = 3;
+            for (let x = 0; x < w; x += STEP) {
+                let t = (x * 0.015) - time;
+                let y = yCenter3 - (Math.sin(t * fAudio) * aAudio * yAmplitude);
+                if(x===0) ctx.moveTo(x,y); else ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+
+            const alphaResiduo = (1 - coeffAria);
+            if (alphaResiduo > 0.01) {
+                ctx.globalAlpha = alphaResiduo; 
+                ctx.beginPath();
+                ctx.strokeStyle = '#2ea043';
+                ctx.lineWidth = 1;
+                for (let x = 0; x < w; x += STEP) {
+                    let t = (x * 0.015) - time;
+                    let audioMod = (Math.sin(t * fAudio) * aAudio + 1) / 2;
+                    let portante = (((t * PORTANTE_FREQ) % 1) + 1) % 1;
+                    let pwmRaw = portante < audioMod ? 1 : -1;
+                    let y = yCenter3 - (pwmRaw * yAmplitude);
+                    if(x===0) ctx.moveTo(x,y); else ctx.lineTo(x, y);
+                }
+                ctx.stroke();
+                ctx.globalAlpha = 1.0; 
+            }
+
+            requestAnimationFrame(render);
+        }
+        render();
+
+        function setupAudio() {
+            actx = new (window.AudioContext || window.webkitAudioContext)();
+            
+            oscMod = actx.createOscillator();
+            oscMod.type = 'sine';
+            sineGain = actx.createGain();
+            
+            const bufferSize = actx.sampleRate * 2;
+            const noiseBuffer = actx.createBuffer(1, bufferSize, actx.sampleRate);
+            const output = noiseBuffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) {
+                output[i] = Math.random() * 2 - 1;
+            }
+            noiseSrc = actx.createBufferSource();
+            noiseSrc.buffer = noiseBuffer;
+            noiseSrc.loop = true;
+            noiseGain = actx.createGain();
+
+            masterGain = actx.createGain();
+            masterGain.gain.value = 0.5;
+
+            oscMod.connect(sineGain);
+            noiseSrc.connect(noiseGain);
+            
+            sineGain.connect(masterGain);
+            noiseGain.connect(masterGain);
+            masterGain.connect(actx.destination);
+
+            oscMod.start();
+            noiseSrc.start();
+            
+            updateAudioParams();
+        }
+
+        function updateAudioParams() {
+            if(!isAudioRunning || !actx) return;
+            
+            oscMod.frequency.setTargetAtTime(parseFloat(slFreq.value) * 150, actx.currentTime, 0.05);
+            sineGain.gain.setTargetAtTime(parseFloat(slAmp.value), actx.currentTime, 0.05);
+            
+            let aria = parseFloat(slAir.value);
+            let targetNoiseVolume = (1 - aria) * 0.8;
+            
+            noiseGain.gain.setTargetAtTime(targetNoiseVolume, actx.currentTime, 0.05); 
+        }
+
+        // Event Listeners
+        [slFreq, slAmp, slAir].forEach(el => {
+            el.addEventListener('input', () => {
+                updateAudioParams();
+            });
+        });
+
+        btnAudio.addEventListener('click', () => {
+            if(!actx) setupAudio();
+            if(isAudioRunning) {
+                actx.suspend();
+                btnAudio.innerText = "[ OFF ] INIZIALIZZA AUDIO DSP";
+                btnAudio.classList.remove('active');
+            } else {
+                actx.resume();
+                btnAudio.innerText = "[ ON ] AUDIO ATTIVO";
+                btnAudio.classList.add('active');
+            }
+            isAudioRunning = !isAudioRunning;
+        });
+    </script>
+</body>
+</html>
